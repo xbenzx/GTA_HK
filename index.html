@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GTA: HONG KONG ISLAND — WebGL Open World</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.170.0",
+        "three/addons/": "https://esm.sh/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- WebGL Canvas Container -->
+  <div id="game-container"></div>
+
+  <!-- Character Creator / Wardrobe Overlay -->
+  <div id="creator-overlay" class="overlay active">
+    <div class="creator-panel">
+      <div class="brand-header">
+        <div class="brand-tag">GRAND THEFT AUTO VI STYLE • WEBGL</div>
+        <h1>NORTH POINT <span>BRAEMAR HILL</span></h1>
+        <p class="subtitle">北角 • 寶馬山 • King's Road • Victoria Harbour</p>
+      </div>
+
+      <div class="creator-body">
+        <div class="creator-controls">
+          <div class="section">
+            <label class="section-label">1. SELECT PROTAGONIST</label>
+            <div class="gender-grid">
+              <button class="choice-btn active" data-gender="male" id="btn-gender-male">
+                <span class="choice-icon">♂</span>
+                <span class="choice-title">MALE</span>
+                <span class="choice-sub">Kai (阿凱)</span>
+              </button>
+              <button class="choice-btn" data-gender="female" id="btn-gender-female">
+                <span class="choice-icon">♀</span>
+                <span class="choice-title">FEMALE</span>
+                <span class="choice-sub">Mei (阿美)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="section">
+            <label class="section-label">2. TOP / JACKET</label>
+            <div class="pill-grid" id="top-options"></div>
+          </div>
+
+          <div class="section">
+            <label class="section-label">3. PANTS / BOTTOMS</label>
+            <div class="pill-grid" id="bottom-options"></div>
+          </div>
+
+          <div class="section">
+            <label class="section-label">4. COLOR & ACCESSORIES</label>
+            <div class="color-row" id="color-options"></div>
+            <div class="pill-grid" id="acc-options" style="margin-top: 8px;"></div>
+          </div>
+        </div>
+
+        <div class="creator-preview-info">
+          <div class="preview-hint">Drag preview to rotate • Live 3D Model</div>
+          <canvas id="preview-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="creator-footer">
+        <button id="btn-start-game" class="primary-btn">ENTER HONG KONG ISLAND</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Right: Wanted Stars, Cash, District, Health -->
+    <div class="hud-top-right">
+      <div class="district-badge" id="hud-district">CENTRAL • 中環</div>
+      <div class="wanted-stars" id="hud-wanted">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+      <div class="cash-display" id="hud-cash">HK$ 1,500</div>
+      <div class="health-bar-wrap">
+        <div class="health-label">HP</div>
+        <div class="health-track">
+          <div class="health-fill" id="hud-health-fill"></div>
+        </div>
+      </div>
+      <div class="hud-btn-row">
+        <button id="btn-phone" class="hud-mini-btn" title="Open Phone / UI Themes (P)">📱 Phone [P]</button>
+        <button id="btn-wardrobe" class="hud-mini-btn" title="Change Clothes / Character (C)">👕 Wardrobe [C]</button>
+      </div>
+    </div>
+
+    <!-- Top Center Compass (highlighted in Tactical Pro theme) -->
+    <div id="hud-compass" class="hud-compass">N</div>
+
+    <!-- GTA Smartphone Menu (Press P) -->
+    <div id="phone-menu" class="phone-menu hidden">
+      <div class="phone-notch"><span>HK-5G</span><span>10:54</span></div>
+      <div class="phone-header">
+        <span>📱 iFruit HK</span>
+        <button id="btn-close-phone" class="phone-close">✕</button>
+      </div>
+      <div class="phone-section">
+        <div class="phone-label">UI THEME</div>
+        <div class="phone-grid">
+          <button class="phone-btn active" data-theme="vice">Vice Neon</button>
+          <button class="phone-btn" data-theme="triad">HK Triad</button>
+          <button class="phone-btn" data-theme="gtav">GTA V</button>
+          <button class="phone-btn" data-theme="tactical">Tactical</button>
+        </div>
+      </div>
+      <div class="phone-section">
+        <div class="phone-label">CALL RIDE (SPAWN CAR)</div>
+        <div class="phone-grid">
+          <button class="phone-btn" data-spawn="taxi">🚕 HK Taxi</button>
+          <button class="phone-btn" data-spawn="sports">🏎️ Neon GT</button>
+          <button class="phone-btn" data-spawn="suv">🚙 SUV</button>
+        </div>
+      </div>
+      <div class="phone-section">
+        <div class="phone-label">SKY &amp; CHARACTER</div>
+        <div class="phone-grid">
+          <button class="phone-btn" data-sky="golden">🌅 Golden</button>
+          <button class="phone-btn" data-sky="noon">☀️ Noon</button>
+          <button class="phone-btn" data-sky="night">🌃 Neon Night</button>
+          <button class="phone-btn" id="btn-phone-wardrobe">👕 Wardrobe</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Left: GTA Minimap -->
+    <div class="hud-bottom-left">
+      <div class="minimap-frame">
+        <canvas id="minimap-canvas" width="180" height="180"></canvas>
+        <div class="minimap-north">N</div>
+      </div>
+    </div>
+
+    <!-- Bottom Right: Vehicle Speedometer (when driving) -->
+    <div id="hud-vehicle" class="hud-bottom-right hidden">
+      <div class="vehicle-name" id="hud-vehicle-name">HK RED TAXI</div>
+      <div class="speed-readout"><span id="hud-speed">0</span> <small>KM/H</small></div>
+    </div>
+
+    <!-- Center Prompt (e.g. Press F to enter car) -->
+    <div id="hud-prompt" class="hud-prompt hidden">Press [F] to Enter Vehicle</div>
+
+    <!-- Floating Combat / Event Feed -->
+    <div id="hud-feed" class="hud-feed"></div>
+
+    <!-- Controls Legend (Bottom Center) -->
+    <div class="controls-bar">
+      <span><b>WASD</b> Move / Drive</span>
+      <span><b>Shift</b> Sprint</span>
+      <span><b>LMB / J</b> Punch</span>
+      <span><b>RMB / K</b> Kick</span>
+      <span><b>F</b> Enter/Exit Car</span>
+      <span><b>Space</b> Handbrake</span>
+      <span><b>H</b> Horn</span>
+      <span><b>P</b> Phone / UI</span>
+      <span><b>C</b> Wardrobe</span>
+    </div>
+  </div>
+
+  <!-- Wasted / Respawn Overlay -->
+  <div id="wasted-overlay" class="overlay hidden">
+    <div class="wasted-box">
+      <div class="wasted-title">WASTED</div>
+      <p>You were knocked out in Hong Kong Island.</p>
+      <button id="btn-respawn" class="primary-btn">RESPAWN AT QUEEN'S ROAD</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
