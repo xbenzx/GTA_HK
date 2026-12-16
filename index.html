@@ -23,8 +23,8 @@
     <div class="creator-panel">
       <div class="brand-header">
         <div class="brand-tag">GRAND THEFT AUTO VI STYLE • WEBGL</div>
-        <h1>NORTH POINT <span>BRAEMAR HILL</span></h1>
-        <p class="subtitle">北角 • 寶馬山 • King's Road • Victoria Harbour</p>
+        <h1>BRAEMAR HILL <span>SHUE YAN</span></h1>
+        <p class="subtitle">北角寶馬山 • 香港樹仁大學 • 怡景山徑</p>
       </div>
 
       <div class="creator-body">
@@ -46,17 +46,22 @@
           </div>
 
           <div class="section">
-            <label class="section-label">2. TOP / JACKET</label>
+            <label class="section-label">2. MODEL RIG</label>
+            <div class="pill-grid" id="style-options"></div>
+          </div>
+
+          <div class="section">
+            <label class="section-label">3. TOP / JACKET</label>
             <div class="pill-grid" id="top-options"></div>
           </div>
 
           <div class="section">
-            <label class="section-label">3. PANTS / BOTTOMS</label>
+            <label class="section-label">4. PANTS / BOTTOMS</label>
             <div class="pill-grid" id="bottom-options"></div>
           </div>
 
           <div class="section">
-            <label class="section-label">4. COLOR & ACCESSORIES</label>
+            <label class="section-label">5. COLOR & ACCESSORIES</label>
             <div class="color-row" id="color-options"></div>
             <div class="pill-grid" id="acc-options" style="margin-top: 8px;"></div>
           </div>
@@ -78,7 +83,8 @@
   <div id="hud" class="hidden">
     <!-- Top Right: Wanted Stars, Cash, District, Health -->
     <div class="hud-top-right">
-      <div class="district-badge" id="hud-district">CENTRAL • 中環</div>
+      <div class="district-badge" id="hud-district">SHUE YAN UNIV • 香港樹仁大學</div>
+      <div class="hud-fps" id="hud-fps">-- FPS</div>
       <div class="wanted-stars" id="hud-wanted">
         <span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>
       </div>
@@ -120,6 +126,16 @@
           <button class="phone-btn" data-spawn="taxi">🚕 HK Taxi</button>
           <button class="phone-btn" data-spawn="sports">🏎️ Neon GT</button>
           <button class="phone-btn" data-spawn="suv">🚙 SUV</button>
+          <button class="phone-btn" data-spawn="police">🚓 HK Police</button>
+        </div>
+      </div>
+      <div class="phone-section">
+        <div class="phone-label">FAST TRAVEL (BRAEMAR HILL)</div>
+        <div class="phone-grid">
+          <button class="phone-btn" data-tp="shueyan">🎓 Shue Yan</button>
+          <button class="phone-btn" data-tp="peak">⛰️ Peak Trail</button>
+          <button class="phone-btn" data-tp="choisaiwoo">🌿 Choi Sai Woo</button>
+          <button class="phone-btn" data-tp="cloudview">🛣️ Cloud View</button>
         </div>
       </div>
       <div class="phone-section">

@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { createCharacterRig, OUTFIT_COLORS } from './character.js';
 
+function lerpYaw(current, target, rate, dt) {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.min(1, dt * rate);
+}
+
 export function createNPCManager(scene, city, onFeed) {
   const npcs = [];
   const hitEffects = [];
@@ -11,6 +18,7 @@ export function createNPCManager(scene, city, onFeed) {
     if (role === 'gang') {
       config = {
         gender: isFemale ? 'female' : 'male',
+        modelStyle: Math.random() > 0.5 ? 'xbot' : 'custom',
         top: 'suit',
         bottom: 'slacks',
         color: 0x9b1b30,
@@ -19,6 +27,7 @@ export function createNPCManager(scene, city, onFeed) {
     } else if (role === 'police') {
       config = {
         gender: 'male',
+        modelStyle: 'soldier',
         top: 'vest',
         bottom: 'cargo',
         color: 0x1d4ed8,
@@ -26,12 +35,15 @@ export function createNPCManager(scene, city, onFeed) {
       };
     } else {
       const randColor = OUTFIT_COLORS[Math.floor(Math.random() * OUTFIT_COLORS.length)].hex;
+      const tops = ['bomber', 'hoodie', 'hawaiian', 'suit', 'vest'];
+      const bottoms = ['cargo', 'jeans', 'slacks', 'track'];
       config = {
         gender: isFemale ? 'female' : 'male',
-        top: Math.random() > 0.5 ? 'hawaiian' : 'hoodie',
-        bottom: 'jeans',
+        modelStyle: isFemale && Math.random() > 0.65 ? 'michelle' : 'custom',
+        top: tops[Math.floor(Math.random() * tops.length)],
+        bottom: bottoms[Math.floor(Math.random() * bottoms.length)],
         color: randColor,
-        accessory: Math.random() > 0.65 ? 'shades' : 'none'
+        accessory: Math.random() > 0.6 ? (Math.random() > 0.5 ? 'shades' : 'cap') : 'none'
       };
     }
 
@@ -80,18 +92,18 @@ export function createNPCManager(scene, city, onFeed) {
     return npc;
   }
 
-  // Spawn initial pedestrians & Triad gangsters around sidewalks
+  // Spawn initial pedestrians & Triad gangsters around Shue Yan Main Building, Braemar Hill & Choi Sai Woo
   const sidewalkSpots = [
-    [-12, -22], [14, -22], [-22, 12], [22, -16],
-    [-82, -28], [82, -28], [-58, 44], [58, 44],
-    [-12, 48], [16, 48], [-85, -80], [85, -80],
-    [-25, -82], [25, -82], [115, 22], [-115, 22],
-    [12, -55], [-16, 20], [50, -18], [-50, 18]
+    [-233, 339], [-249, 341], [-212, 336], [-186, 339],
+    [-165, 348], [-275, 368], [-70, 488], [-45, 465],
+    [-92, 578], [-162, 622], [10, 668], [38, 280],
+    [98, 240], [188, 256], [-125, 250], [-285, 210]
   ];
 
   sidewalkSpots.forEach(([sx, sz], idx) => {
-    const role = idx % 4 === 0 ? 'gang' : 'civilian';
-    spawnNPC(role, sx, sz);
+    const role = idx >= 6 && idx % 4 === 2 ? 'gang' : 'civilian';
+    const npc = spawnNPC(role, sx, sz);
+    resolveCollisions(npc.rig.root.position);
   });
 
   function spawnHitSpark(pos, color = 0xffd166) {
@@ -99,28 +111,18 @@ export function createNPCManager(scene, city, onFeed) {
       new THREE.SphereGeometry(0.28, 6, 6),
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
     );
-    mesh.position.copy(pos).setY(1.2);
+    mesh.position.set(pos.x, pos.y + 1.2, pos.z);
     scene.add(mesh);
     hitEffects.push({ mesh, life: 0.25 });
   }
 
   function resolveCollisions(pos) {
-    const r = 0.45;
-    for (const b of city.colliders) {
-      if (pos.x + r > b.minX && pos.x - r < b.maxX && pos.z + r > b.minZ && pos.z - r < b.maxZ) {
-        const dxL = Math.abs(pos.x + r - b.minX);
-        const dxR = Math.abs(b.maxX - (pos.x - r));
-        const dzT = Math.abs(pos.z + r - b.minZ);
-        const dzB = Math.abs(b.maxZ - (pos.z - r));
-        const m = Math.min(dxL, dxR, dzT, dzB);
-        if (m === dxL) pos.x = b.minX - r;
-        else if (m === dxR) pos.x = b.maxX + r;
-        else if (m === dzT) pos.z = b.minZ - r;
-        else pos.z = b.maxZ + r;
-      }
+    if (city.resolveCircleCollision) {
+      city.resolveCircleCollision(pos, 0.45);
+    } else {
+      pos.x = THREE.MathUtils.clamp(pos.x, city.bounds.minX + 2, city.bounds.maxX - 2);
+      pos.z = THREE.MathUtils.clamp(pos.z, city.bounds.minZ + 2, city.bounds.maxZ - 2);
     }
-    pos.x = THREE.MathUtils.clamp(pos.x, city.bounds.minX + 2, city.bounds.maxX - 2);
-    pos.z = THREE.MathUtils.clamp(pos.z, city.bounds.minZ + 2, city.bounds.maxZ - 2);
     if (city.getGroundHeight) {
       pos.y = city.getGroundHeight(pos.x, pos.z, pos.y);
     }
@@ -180,6 +182,7 @@ export function createNPCManager(scene, city, onFeed) {
       const sx = THREE.MathUtils.clamp(playerPos.x + Math.cos(angle) * 32, city.bounds.minX + 6, city.bounds.maxX - 6);
       const sz = THREE.MathUtils.clamp(playerPos.z + Math.sin(angle) * 32, city.bounds.minZ + 6, city.bounds.maxZ - 6);
       const cop = spawnNPC('police', sx, sz);
+      resolveCollisions(cop.rig.root.position);
       cop.hostile = true;
       onFeed('HK Police dispatched!');
     }
@@ -219,10 +222,11 @@ export function createNPCManager(scene, city, onFeed) {
           npc.hp = npc.maxHp;
           npc.fleeing = false;
           npc.hostile = npc.role === 'gang' || (npc.role === 'police' && wantedLevel > 0);
+          const spot = sidewalkSpots[(Math.random() * sidewalkSpots.length) | 0];
           pos.set(
-            (Math.random() - 0.5) * 220,
+            spot[0] + (Math.random() - 0.5) * 16,
             0,
-            (Math.random() - 0.5) * 180
+            spot[1] + (Math.random() - 0.5) * 16
           );
           resolveCollisions(pos);
         }
@@ -264,19 +268,19 @@ export function createNPCManager(scene, city, onFeed) {
       if (npc.fleeing && distToPlayer < 26) {
         const away = toPlayer.clone().normalize().negate();
         pos.addScaledVector(away, 5.8 * dt);
-        npc.rig.root.rotation.y = Math.atan2(away.x, away.z);
+        npc.rig.root.rotation.y = lerpYaw(npc.rig.root.rotation.y, Math.atan2(away.x, away.z), 10, dt);
         moveSpeed = 5.8;
         sprinting = true;
-      } else if (npc.hostile && distToPlayer < 32 && !playerVehicle) {
+      } else if (npc.hostile && (distToPlayer < 12 || npc.hp < npc.maxHp || wantedLevel > 0) && distToPlayer < 32 && !playerVehicle) {
         if (distToPlayer > 1.75) {
           const dir = toPlayer.clone().normalize();
           const chaseSpeed = npc.role === 'police' ? 5.6 : 4.8;
           pos.addScaledVector(dir, chaseSpeed * dt);
-          npc.rig.root.rotation.y = Math.atan2(dir.x, dir.z);
+          npc.rig.root.rotation.y = lerpYaw(npc.rig.root.rotation.y, Math.atan2(dir.x, dir.z), 10, dt);
           moveSpeed = chaseSpeed;
           sprinting = npc.role === 'police';
         } else {
-          npc.rig.root.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+          npc.rig.root.rotation.y = lerpYaw(npc.rig.root.rotation.y, Math.atan2(toPlayer.x, toPlayer.z), 12, dt);
           if (npc.attackCooldown <= 0) {
             npc.attackCooldown = 1.05;
             npc.attackTimer = 0.28;
@@ -296,7 +300,7 @@ export function createNPCManager(scene, city, onFeed) {
         const dirZ = Math.cos(npc.wanderAngle);
         pos.x += dirX * 2.1 * dt;
         pos.z += dirZ * 2.1 * dt;
-        npc.rig.root.rotation.y = npc.wanderAngle;
+        npc.rig.root.rotation.y = lerpYaw(npc.rig.root.rotation.y, npc.wanderAngle, 7, dt);
         moveSpeed = 2.1;
       }
 

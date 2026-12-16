@@ -15,6 +15,7 @@ $mimeTypes = @{
   ".jpg"  = "image/jpeg"
   ".svg"  = "image/svg+xml"
   ".fbx"  = "application/octet-stream"
+  ".glb"  = "model/gltf-binary"
 }
 
 try {

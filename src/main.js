@@ -5,82 +5,32 @@ import {
   OUTFIT_BOTTOMS,
   OUTFIT_COLORS,
   ACCESSORIES,
+  MODEL_STYLES,
   createCharacterRig
 } from './character.js';
 import { createVehicleManager } from './vehicles.js';
 import { createNPCManager } from './npcs.js';
 import { createMinimap } from './minimap.js';
+import { createAtmosphere } from './atmosphere.js';
 
 // --- Scene & Renderer Setup ---
 const container = document.getElementById('game-container');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.BasicShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 0.85;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xdbe4f0);
-scene.fog = new THREE.FogExp2(0xdbe4f0, 0.0014);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.35, 1400);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 950);
-
-// Sky Dome (Clean Architectural Daylight Sky)
-function createSkyDome() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#b5c9e8');
-  grad.addColorStop(0.38, '#d4e0f0');
-  grad.addColorStop(0.55, '#eaf0f8');
-  grad.addColorStop(1.0, '#cfd8e6');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  const skyTex = new THREE.CanvasTexture(canvas);
-  skyTex.colorSpace = THREE.SRGBColorSpace;
-  const skyGeo = new THREE.SphereGeometry(520, 32, 24);
-  const skyMat = new THREE.MeshBasicMaterial({
-    map: skyTex,
-    side: THREE.BackSide,
-    fog: false
-  });
-  return new THREE.Mesh(skyGeo, skyMat);
-}
-scene.add(createSkyDome());
-
-// Subtle Sun Disc
-const sunDisc = new THREE.Mesh(
-  new THREE.SphereGeometry(16, 16, 16),
-  new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false })
-);
-sunDisc.position.set(210, 165, -240);
-scene.add(sunDisc);
-
-// Crisp Architectural Daylight Lighting
-const ambientLight = new THREE.AmbientLight(0xf1f5f9, 0.85);
-scene.add(ambientLight);
-
-const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0xcbd5e1, 1.35);
-scene.add(hemiLight);
-
-const sunLight = new THREE.DirectionalLight(0xfff9f0, 1.85);
-sunLight.position.set(110, 150, 80);
-sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 360;
-const d = 140;
-sunLight.shadow.camera.left = -d;
-sunLight.shadow.camera.right = d;
-sunLight.shadow.camera.top = d;
-sunLight.shadow.camera.bottom = -d;
-scene.add(sunLight);
+// Physically-Based Sky, PMREM Environment IBL & Texel-Snapped Shadows
+const atmosphere = createAtmosphere(renderer, scene, camera);
 
 // --- HUD Elements ---
 const creatorOverlay = document.getElementById('creator-overlay');
@@ -95,6 +45,7 @@ const hudVehicleName = document.getElementById('hud-vehicle-name');
 const hudSpeed = document.getElementById('hud-speed');
 const hudPrompt = document.getElementById('hud-prompt');
 const hudFeed = document.getElementById('hud-feed');
+const hudFps = document.getElementById('hud-fps');
 
 function pushFeed(text) {
   if (!hudFeed) return;
@@ -109,7 +60,12 @@ function pushFeed(text) {
 }
 
 // --- Build World, Vehicles, NPCs, Minimap ---
-const city = buildHongKongCity(scene, pushFeed);
+const city = await buildHongKongCity(scene, pushFeed);
+atmosphere.state.onChange = (st) => {
+  city.applyLighting(st);
+};
+city.applyLighting(atmosphere.state);
+
 const vehicleMgr = createVehicleManager(scene, city);
 const minimap = createMinimap(document.getElementById('minimap-canvas'), city);
 
@@ -138,29 +94,32 @@ function playBeep(freq, dur, type = 'sine', gainVal = 0.08) {
 // --- Player State & Character Customization ---
 const playerConfig = {
   gender: 'male',
+  modelStyle: 'custom',
   top: 'bomber',
   bottom: 'cargo',
   color: OUTFIT_COLORS[0].hex,
   accessory: 'none'
 };
 
+const heroPlaza = city.mainBuildingPlaza || { x: -240.7, z: 343.0, rotY: Math.PI + 0.19 };
 const playerState = {
   mode: 'creator', // 'creator' | 'playing' | 'wasted'
-  pos: new THREE.Vector3(0, 0, -35),
-  rotY: Math.PI,
+  pos: new THREE.Vector3(heroPlaza.x, city.getGroundHeight(heroPlaza.x, heroPlaza.z), heroPlaza.z),
+  rotY: heroPlaza.rotY,
   hp: 100,
   maxHp: 100,
   cash: 1500,
   wanted: 0,
   wantedDecayTimer: 0,
   vehicle: null,
+  moveSpeed: 0,
   attackTimer: 0,
   attackCooldown: 0,
   attackType: 'punchR',
   comboToggle: false,
   hitTimer: 0,
-  camYaw: Math.PI,
-  camPitch: 0.28,
+  camYaw: Math.PI * 1.43,
+  camPitch: 0.06,
   previewRotY: 0.35
 };
 
@@ -205,6 +164,22 @@ rebuildPlayerRig();
 
 // --- Populate Character Creator UI ---
 function renderCreatorOptions() {
+  const styleContainer = document.getElementById('style-options');
+  if (styleContainer) {
+    styleContainer.innerHTML = '';
+    for (const s of MODEL_STYLES) {
+      const btn = document.createElement('button');
+      btn.className = `pill-btn ${playerConfig.modelStyle === s.id ? 'active' : ''}`;
+      btn.textContent = s.name;
+      btn.onclick = () => {
+        playerConfig.modelStyle = s.id;
+        renderCreatorOptions();
+        rebuildPlayerRig();
+      };
+      styleContainer.appendChild(btn);
+    }
+  }
+
   const topContainer = document.getElementById('top-options');
   topContainer.innerHTML = '';
   for (const t of OUTFIT_TOPS) {
@@ -289,10 +264,25 @@ function enterGame() {
   playerState.mode = 'playing';
   creatorOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
+  city.resolveCircleCollision(playerState.pos, 0.5);
+  playerState.pos.y = city.getGroundHeight(playerState.pos.x, playerState.pos.z);
+  renderer.shadowMap.needsUpdate = true;
   playerRig.root.visible = true;
   playerRig.root.position.copy(playerState.pos);
   playerRig.root.rotation.y = playerState.rotY;
-  pushFeed('Welcome to North Point & Braemar Hill (北角寶馬山)!');
+  playerState.camYaw = playerState.rotY + Math.PI;
+  playerState.camPitch = 0.0;
+  camera.position.set(
+    playerState.pos.x + Math.sin(playerState.camYaw) * 7.8,
+    playerState.pos.y + 1.9,
+    playerState.pos.z + Math.cos(playerState.camYaw) * 7.8
+  );
+  camera.lookAt(playerState.pos.x, playerState.pos.y + 2.35, playerState.pos.z);
+  updateHUD();
+  atmosphere.update(playerState.pos);
+  lastShadowPos.copy(playerState.pos);
+  renderer.shadowMap.needsUpdate = true;
+  pushFeed('Welcome to HK Shue Yan University & Braemar Hill (北角寶馬山樹仁大學)!');
 }
 
 document.getElementById('btn-start-game').onclick = enterGame;
@@ -338,34 +328,8 @@ document.querySelectorAll('[data-spawn]').forEach((btn) => {
 });
 
 function setSkyPreset(preset) {
-  if (preset === 'noon') {
-    scene.background.setHex(0x6fb7ff);
-    scene.fog.color.setHex(0x8ec5fc);
-    scene.fog.density = 0.0016;
-    ambientLight.intensity = 0.9;
-    hemiLight.intensity = 2.0;
-    sunLight.color.setHex(0xffffff);
-    sunLight.intensity = 2.8;
-    renderer.toneMappingExposure = 1.55;
-  } else if (preset === 'night') {
-    scene.background.setHex(0x0b1024);
-    scene.fog.color.setHex(0x131936);
-    scene.fog.density = 0.0032;
-    ambientLight.intensity = 0.45;
-    hemiLight.intensity = 1.05;
-    sunLight.color.setHex(0x7cc6fe);
-    sunLight.intensity = 1.2;
-    renderer.toneMappingExposure = 1.25;
-  } else {
-    scene.background.setHex(0x5a7bbd);
-    scene.fog.color.setHex(0x6f84b8);
-    scene.fog.density = 0.0022;
-    ambientLight.intensity = 0.65;
-    hemiLight.intensity = 1.65;
-    sunLight.color.setHex(0xffe4bd);
-    sunLight.intensity = 2.4;
-    renderer.toneMappingExposure = 1.45;
-  }
+  atmosphere.setPreset(preset);
+  renderer.shadowMap.needsUpdate = true;
 }
 
 document.querySelectorAll('[data-sky]').forEach((btn) => {
@@ -375,17 +339,61 @@ document.querySelectorAll('[data-sky]').forEach((btn) => {
   };
 });
 
+const TELEPORTS = {
+  shueyan: { x: heroPlaza.x, z: heroPlaza.z, rotY: heroPlaza.rotY, label: 'HK Shue Yan Main Building (香港樹仁大學教學行政大樓)' },
+  peak: { x: 12, z: 666, label: 'Braemar Hill Scenic Peak Trail (寶馬山山徑)' },
+  choisaiwoo: { x: 188, z: 256, label: 'Choi Sai Woo Park (賽西湖公園)' },
+  cloudview: { x: 34, z: 282, label: 'Cloud View Rd & Braemar Hill (雲景道)' }
+};
+
+document.querySelectorAll('[data-tp]').forEach((btn) => {
+  btn.onclick = () => {
+    const dest = TELEPORTS[btn.dataset.tp];
+    if (!dest) return;
+    if (playerState.vehicle) toggleVehicle();
+    playerState.pos.set(dest.x, city.getGroundHeight(dest.x, dest.z), dest.z);
+    city.resolveCircleCollision(playerState.pos, 0.5);
+    playerState.pos.y = city.getGroundHeight(playerState.pos.x, playerState.pos.z);
+    if (dest.rotY !== undefined) {
+      playerState.rotY = dest.rotY;
+      playerState.camYaw = dest.rotY + Math.PI;
+      playerState.camPitch = 0.0;
+      camera.position.set(
+        playerState.pos.x + Math.sin(playerState.camYaw) * 7.8,
+        playerState.pos.y + 1.9,
+        playerState.pos.z + Math.cos(playerState.camYaw) * 7.8
+      );
+      camera.lookAt(playerState.pos.x, playerState.pos.y + 2.35, playerState.pos.z);
+    }
+    playerRig.root.position.copy(playerState.pos);
+    playerRig.root.rotation.y = playerState.rotY;
+    atmosphere.update(playerState.pos);
+    lastShadowPos.copy(playerState.pos);
+    renderer.shadowMap.needsUpdate = true;
+    phoneMenu.classList.add('hidden');
+    pushFeed(`Arrived at ${dest.label}`);
+  };
+});
+
 document.getElementById('btn-respawn').onclick = () => {
   playerState.hp = playerState.maxHp;
   playerState.wanted = 0;
   playerState.vehicle = null;
-  playerState.pos.set(0, 0, -35);
+  playerState.pos.set(heroPlaza.x, city.getGroundHeight(heroPlaza.x, heroPlaza.z), heroPlaza.z);
+  city.resolveCircleCollision(playerState.pos, 0.5);
+  playerState.pos.y = city.getGroundHeight(playerState.pos.x, playerState.pos.z);
+  playerState.rotY = heroPlaza.rotY;
+  playerState.camYaw = playerState.rotY + Math.PI;
   playerRig.root.visible = true;
   playerRig.root.position.copy(playerState.pos);
+  playerRig.root.rotation.y = playerState.rotY;
+  atmosphere.update(playerState.pos);
+  lastShadowPos.copy(playerState.pos);
+  renderer.shadowMap.needsUpdate = true;
   wastedOverlay.classList.add('hidden');
   playerState.mode = 'playing';
   updateHUD();
-  pushFeed('Respawned at Queen\'s Road Central.');
+  pushFeed('Respawned outside HK Shue Yan Main Building.');
 };
 
 // --- Input Handling ---
@@ -486,8 +494,8 @@ function toggleVehicle() {
 
 function triggerMelee(kind) {
   if (playerState.vehicle || playerState.attackCooldown > 0) return;
-  playerState.attackCooldown = kind === 'kick' ? 0.42 : 0.28;
-  playerState.attackTimer = 0.28;
+  playerState.attackCooldown = kind === 'kick' ? 0.48 : 0.36;
+  playerState.attackTimer = kind === 'kick' ? 0.42 : 0.34;
 
   if (kind === 'kick') {
     playerState.attackType = 'kick';
@@ -515,22 +523,7 @@ function addWanted(amount) {
 }
 
 function resolvePlayerBuildings(pos) {
-  const r = 0.5;
-  for (const b of city.colliders) {
-    if (pos.x + r > b.minX && pos.x - r < b.maxX && pos.z + r > b.minZ && pos.z - r < b.maxZ) {
-      const dxL = Math.abs(pos.x + r - b.minX);
-      const dxR = Math.abs(b.maxX - (pos.x - r));
-      const dzT = Math.abs(pos.z + r - b.minZ);
-      const dzB = Math.abs(b.maxZ - (pos.z - r));
-      const m = Math.min(dxL, dxR, dzT, dzB);
-      if (m === dxL) pos.x = b.minX - r;
-      else if (m === dxR) pos.x = b.maxX + r;
-      else if (m === dzT) pos.z = b.minZ - r;
-      else pos.z = b.maxZ + r;
-    }
-  }
-  pos.x = THREE.MathUtils.clamp(pos.x, city.bounds.minX + 2, city.bounds.maxX - 2);
-  pos.z = THREE.MathUtils.clamp(pos.z, city.bounds.minZ + 2, city.bounds.maxZ - 2);
+  city.resolveCircleCollision(pos, 0.5);
 }
 
 function updateHUD() {
@@ -542,14 +535,16 @@ function updateHUD() {
     el.classList.toggle('active', idx < playerState.wanted);
   });
 
-  // District badge based on player coordinates (North Point & Braemar Hill)
+  // Real Braemar Hill & Shue Yan GPS District Badges
   const px = playerState.pos.x;
   const pz = playerState.pos.z;
-  if (pz < -112) hudDistrict.textContent = 'NORTH POINT PIER • 北角碼頭';
-  else if (pz > 40 && px > 10) hudDistrict.textContent = 'CHOI SAI WOO • 賽西湖公園';
-  else if (pz > 40) hudDistrict.textContent = 'BRAEMAR HILL • 寶馬山';
-  else if (px < -20) hudDistrict.textContent = 'CHUN YEUNG ST • 春秧街';
-  else hudDistrict.textContent = 'KING\'S ROAD • 北角英皇道';
+  if (pz < 155) hudDistrict.textContent = 'TIN HAU TEMPLE RD • 天后廟道';
+  else if (pz >= 595) hudDistrict.textContent = 'BRAEMAR PEAK TRAIL • 寶馬山山徑';
+  else if (px >= -335 && px <= -75 && pz >= 285 && pz <= 425) hudDistrict.textContent = 'SHUE YAN UNIV • 香港樹仁大學';
+  else if (px < -310 && pz >= 380) hudDistrict.textContent = 'EVELYN TOWERS • 雲景台';
+  else if (px >= 45 && pz >= 180) hudDistrict.textContent = 'CHOI SAI WOO • 賽西湖公園';
+  else if (pz < 290 && px < 45) hudDistrict.textContent = 'CLOUD VIEW RD • 雲景道';
+  else hudDistrict.textContent = 'BRAEMAR HILL • 寶馬山慧翠道';
 
   // Compass heading for Tactical Pro theme
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -575,20 +570,37 @@ function updateHUD() {
 
 // --- Main Loop ---
 const clock = new THREE.Clock();
+let fpsFrames = 0;
+let fpsLastTime = performance.now();
+
+let frameIdx = 0;
+const lastShadowPos = new THREE.Vector3(1e9, 1e9, 1e9);
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
+  if (document.hidden) return;
   const elapsed = clock.elapsedTime;
+  frameIdx++;
+
+  fpsFrames++;
+  const now = performance.now();
+  if (now - fpsLastTime >= 500) {
+    const fps = Math.round((fpsFrames * 1000) / (now - fpsLastTime));
+    if (hudFps) hudFps.textContent = `${fps} FPS`;
+    fpsFrames = 0;
+    fpsLastTime = now;
+  }
 
   city.update(dt, elapsed);
 
   if (playerState.mode === 'creator') {
-    // Keep background city visible behind glass panel without duplicate blurry character
+    // Keep cinematic city skyline visible behind glass panel
     playerRig.root.visible = false;
     const baseH = city.getGroundHeight(playerState.pos.x, playerState.pos.z, 0);
     camera.position.set(playerState.pos.x - 25, baseH + 38, playerState.pos.z + 55);
     camera.lookAt(playerState.pos.x + 8, baseH + 10, playerState.pos.z - 20);
+    atmosphere.update(playerState.pos);
     renderer.render(scene, camera);
 
     // Render crisp 3D character preview inside the creator preview box
@@ -598,6 +610,10 @@ function animate() {
       previewRenderer.setSize(pw, ph, false);
       previewCamera.aspect = pw / ph;
       previewCamera.updateProjectionMatrix();
+    }
+    if (scene.environment && previewScene.environment !== scene.environment) {
+      previewScene.environment = scene.environment;
+      previewScene.environmentIntensity = 0.85;
     }
     if (previewRig) {
       previewRig.root.rotation.y = playerState.previewRotY;
@@ -640,18 +656,26 @@ function animate() {
       while (diff < -Math.PI) diff += Math.PI * 2;
       playerState.camYaw += diff * Math.min(1, dt * 3.2);
     } else {
-      // On-foot movement relative to camera yaw
+      // Smooth on-foot movement & turning relative to camera yaw
       const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
       const moveZ = (input.backward ? 1 : 0) - (input.forward ? 1 : 0);
 
-      let speed = 0;
-      if (moveX !== 0 || moveZ !== 0) {
-        const moveAngle = Math.atan2(moveX, moveZ) + playerState.camYaw;
-        const moveSpeed = input.sprint ? 10.5 : 6.2;
-        speed = moveSpeed;
-        playerState.pos.x += Math.sin(moveAngle) * moveSpeed * dt;
-        playerState.pos.z += Math.cos(moveAngle) * moveSpeed * dt;
-        playerState.rotY = moveAngle;
+      const hasMove = moveX !== 0 || moveZ !== 0;
+      const targetSpeed = hasMove ? (input.sprint ? 10.5 : 6.2) : 0;
+      playerState.moveSpeed = THREE.MathUtils.damp(playerState.moveSpeed, targetSpeed, hasMove ? 14 : 18, dt);
+
+      if (hasMove) {
+        const targetAngle = Math.atan2(moveX, moveZ) + playerState.camYaw;
+        let angleDiff = targetAngle - playerState.rotY;
+        while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+        while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+        playerState.rotY += angleDiff * Math.min(1, dt * 12);
+      }
+
+      if (playerState.moveSpeed > 0.15) {
+        const stepAngle = hasMove ? Math.atan2(moveX, moveZ) + playerState.camYaw : playerState.rotY;
+        playerState.pos.x += Math.sin(stepAngle) * playerState.moveSpeed * dt;
+        playerState.pos.z += Math.cos(stepAngle) * playerState.moveSpeed * dt;
         resolvePlayerBuildings(playerState.pos);
       }
 
@@ -663,8 +687,8 @@ function animate() {
       playerRig.root.position.copy(playerState.pos);
       playerRig.root.rotation.y = playerState.rotY;
       playerRig.animate(dt, {
-        speed,
-        sprinting: input.sprint,
+        speed: playerState.moveSpeed,
+        sprinting: input.sprint && playerState.moveSpeed > 7.2,
         attackType: playerState.attackType,
         attackTimer: playerState.attackTimer,
         hitTimer: playerState.hitTimer,
@@ -696,31 +720,40 @@ function animate() {
       }
     );
 
-    // Chase Camera (keep above 3D terrain so it never clips into hillside slopes)
-    const camDist = playerState.vehicle ? 10.5 + Math.abs(playerState.vehicle.speed) * 0.08 : 6.2;
-    const camHeight = playerState.vehicle ? 4.2 : 2.6;
+    // Chase Camera
+    const camDist = playerState.vehicle ? 10.2 + Math.abs(playerState.vehicle.speed) * 0.08 : 7.8;
+    const camHeight = playerState.vehicle ? 3.8 : 1.9;
     const desiredCamPos = new THREE.Vector3(
       playerState.pos.x + Math.sin(playerState.camYaw) * camDist,
       playerState.pos.y + camHeight + Math.sin(playerState.camPitch) * 2.5,
       playerState.pos.z + Math.cos(playerState.camYaw) * camDist
     );
     const camGroundY = city.getGroundHeight(desiredCamPos.x, desiredCamPos.z, playerState.pos.y);
-    desiredCamPos.y = Math.max(desiredCamPos.y, camGroundY + 2.0);
+    desiredCamPos.y = Math.max(desiredCamPos.y, camGroundY + 1.55);
     camera.position.lerp(desiredCamPos, Math.min(1, dt * 8));
-    camera.position.y = Math.max(camera.position.y, city.getGroundHeight(camera.position.x, camera.position.z, playerState.pos.y) + 1.6);
-    camera.lookAt(playerState.pos.x, playerState.pos.y + 1.4, playerState.pos.z);
+    camera.position.y = Math.max(camera.position.y, city.getGroundHeight(camera.position.x, camera.position.z, playerState.pos.y) + 1.45);
+    camera.lookAt(playerState.pos.x, playerState.pos.y + (playerState.vehicle ? 1.55 : 2.35), playerState.pos.z);
 
-    updateHUD();
-    minimap.render(playerState.pos, playerState.rotY, vehicleMgr.vehicles, npcMgr.npcs);
+    if (frameIdx % 2 === 0) {
+      updateHUD();
+      minimap.render(playerState.pos, playerState.rotY, vehicleMgr.vehicles, npcMgr.npcs);
+      atmosphere.update(playerState.pos);
+    }
+    if (frameIdx % 4 === 0 && lastShadowPos.distanceToSquared(playerState.pos) > 4.0) {
+      renderer.shadowMap.needsUpdate = true;
+      lastShadowPos.copy(playerState.pos);
+    }
   }
 
   renderer.render(scene, camera);
 }
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
 });
 
 animate();
